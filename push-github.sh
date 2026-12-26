@@ -38,5 +38,5 @@ fi
 CNT=0
 [ -f ip-3net-best.txt ] && CNT=$(wc -l < ip-3net-best.txt | tr -d ' ')
 git commit -m "chore(3net): update preferred 3-network IPs (${CNT} entries) $(date '+%F %H:%M')"
-GIT_SSH_COMMAND="ssh -y -i /root/.ssh/id_dropbear_cf3net -p 443" git push -u origin "$GITHUB_BRANCH"
+GIT_SSH_COMMAND="ssh -y -i /root/.ssh/id_dropbear_cf3net" git push -u origin "$GITHUB_BRANCH"
 echo "[GitHub] 已成功推送到 $GITHUB_REPO_SSH ($GITHUB_BRANCH)。"
