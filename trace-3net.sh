@@ -28,7 +28,17 @@ elif [ -n "${1:-}" ] && [ -f "$1" ]; then
     LIMIT="${2:-6}"
     while read -r ip; do
         [ -n "$ip" ] && TARGETS+=("$ip")
-    done < <(grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?' "$1" | awk '
+    done < <(grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?' "$1" | awk -v traced="$TRACE_CSV" '
+        BEGIN {
+            while ((getline l < traced) > 0) {
+                split(l, f, ",")
+                if (f[1] ~ /\/24$/) {
+                    sub(/\.0\/24$/, "", f[1])
+                    seen[f[1]] = 1
+                }
+            }
+            close(traced)
+        }
         {
             raw = $0
             sub(/\/.*/, "", raw)
