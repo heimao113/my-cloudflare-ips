@@ -1,0 +1,42 @@
+#!/bin/bash
+set -eu
+
+BASE="/usr/share/cf3net"
+[ -f "$BASE/config.env" ] && source "$BASE/config.env"
+
+GITHUB_REPO_SSH="${GITHUB_REPO_SSH:-}"
+GITHUB_BRANCH="${GITHUB_BRANCH:-main}"
+
+if [ -z "$GITHUB_REPO_SSH" ]; then
+    echo "[GitHub] 未配置 GITHUB_REPO_SSH，跳过推送。"
+    exit 0
+fi
+
+cd "$BASE"
+
+if [ ! -d .git ]; then
+    git init -b "$GITHUB_BRANCH"
+    git config user.name "cf3net-bot"
+    git config user.email "cf3net-bot@users.noreply.github.com"
+fi
+
+if git remote get-url origin >/dev/null 2>&1; then
+    git remote set-url origin "$GITHUB_REPO_SSH"
+else
+    git remote add origin "$GITHUB_REPO_SSH"
+fi
+
+git add .gitignore README.md config.env.example asns.txt custom-cidrs.txt \
+    scan-3net.sh push-github.sh install-bypass.sh \
+    ip-3net-best.csv ip-3net-best.txt 2>/dev/null || true
+
+if git diff --cached --quiet; then
+    echo "[GitHub] 内容无变化，跳过空提交。"
+    exit 0
+fi
+
+CNT=0
+[ -f ip-3net-best.txt ] && CNT=$(wc -l < ip-3net-best.txt | tr -d ' ')
+git commit -m "chore(3net): update preferred 3-network IPs (${CNT} entries) $(date '+%F %H:%M')"
+git push -u origin "$GITHUB_BRANCH"
+echo "[GitHub] 已成功推送到 $GITHUB_REPO_SSH ($GITHUB_BRANCH)。"

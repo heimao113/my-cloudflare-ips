@@ -1,0 +1,11 @@
+# 从软路由 ip-featured.csv 提取的高速三网友好 ASN（每行一个，# 开头为注释）
+AS139659  # LUCIDACLOUD HK
+AS45102   # Alibaba Cloud HK/KR/US
+AS906     # DMIT Cloud Services
+AS209554  # ISIF OU HK
+AS132203  # Tencent Cloud
+AS55933   # Cloudie HK
+AS40065   # CNSERVERS HK
+AS63888   # DATAWING HK
+AS9304    # HGC HK
+AS149440  # Evoxt HK

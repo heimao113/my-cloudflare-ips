@@ -1,0 +1,13 @@
+# 本地敏感配置与运行缓存（绝不提交到 GitHub）
+config.env
+cache/
+*.tmp
+*.log
+*.lock
+cfdata-out.*
+cfdata-nsb-*.txt
+cfdata-3net.json
+candidates-new.txt
+locations.json
+GeoLite2-ASN.mmdb
+scanned-24.txt
