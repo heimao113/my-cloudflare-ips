@@ -27,16 +27,17 @@ else
 fi
 
 git add .gitignore README.md config.env.example asns.txt custom-cidrs.txt \
-    scan-3net.sh push-github.sh install-bypass.sh \
-    ip-3net-best.csv ip-3net-best.txt 2>/dev/null || true
+    scan-3net.sh push-github.sh notify-tg.sh install-bypass.sh \
+    ip-pool.csv ip-3net-all.csv ip-3net-all.txt ip-3net-best.csv ip-3net-best.txt 2>/dev/null || true
 
 if git diff --cached --quiet; then
     echo "[GitHub] 内容无变化，跳过空提交。"
     exit 0
 fi
 
-CNT=0
-[ -f ip-3net-best.txt ] && CNT=$(wc -l < ip-3net-best.txt | tr -d ' ')
-git commit -m "chore(3net): update preferred 3-network IPs (${CNT} entries) $(date '+%F %H:%M')"
+ALL_CNT=0; BEST_CNT=0
+[ -f ip-3net-all.txt ] && ALL_CNT=$(wc -l < ip-3net-all.txt | tr -d ' ')
+[ -f ip-3net-best.txt ] && BEST_CNT=$(wc -l < ip-3net-best.txt | tr -d ' ')
+git commit -m "chore(3net): update 3net(${ALL_CNT}) & best(${BEST_CNT}) IPs $(date '+%F %H:%M')"
 GIT_SSH_COMMAND="ssh -y -i /root/.ssh/id_dropbear_cf3net" git push -u origin "$GITHUB_BRANCH"
 echo "[GitHub] 已成功推送到 $GITHUB_REPO_SSH ($GITHUB_BRANCH)。"
