@@ -26,8 +26,8 @@ else
     git remote add origin "$GITHUB_REPO_SSH"
 fi
 
-git add .gitignore README.md config.env.example asns.txt custom-cidrs.txt \
-    scan-3net.sh push-github.sh notify-tg.sh scan-inbox.sh fetch-hunter.sh install-bypass.sh \
+git add .gitignore README.md config.env.example asns.txt custom-cidrs.txt premium-cidrs.txt trace-results.csv \
+    scan-3net.sh push-github.sh notify-tg.sh scan-inbox.sh fetch-hunter.sh trace-3net.sh install-bypass.sh \
     ip-pool.csv ip-3net-all.csv ip-3net-all.txt ip-3net-best.csv ip-3net-best.txt 2>/dev/null || true
 
 if git diff --cached --quiet; then
