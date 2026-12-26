@@ -1,6 +1,6 @@
 #!/bin/bash
 # 每小时对三网精品库 (ip-3net-best.csv) 进行真实电信直连测活 (绕过 OpenBox & FakeIP)
-# 连续失败 2 次自动淘汰失效 IP，存活的按实测握手延迟排序，有变化时同步 GitHub + 更新优选域名 DNS + 发 TG 通知
+# 连续失败 3 次自动淘汰失效 IP，存活的按实测握手延迟排序，有变化时同步 GitHub + 更新优选域名 DNS + 发 TG 通知
 set -eu
 
 BASE="/usr/share/cf3net"
@@ -49,7 +49,7 @@ while IFS=',' read -r ip port spd lat dc loc org ct_a ct_l cu_a cu_l cm_a cm_l s
         prev=$(awk -v k="$ip" '$1==k{print $2}' "$FAIL_DB" | head -n 1)
         prev=${prev:-0}
         fails=$((prev + 1))
-        if [ "$fails" -ge 2 ]; then
+        if [ "$fails" -ge 3 ]; then
             echo "  [淘汰] ${ip}:${port} (${dc}) 连续 ${fails} 次测活失败 (code=${CODE}) -> 移出精品库"
             REMOVED_CNT=$((REMOVED_CNT + 1))
             REMOVED_LIST="${REMOVED_LIST}
