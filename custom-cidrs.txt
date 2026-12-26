@@ -1,3 +1,61 @@
-# 可在此手动添加想优先扫的自定义 CIDR，每行一个
-43.168.16.0/24
-104.251.234.0/24
+# ============================================================
+# 三网优化精品线路 CIDR 网段库 (CN2 GIA / AS9929 / CMIN2 / 亚太直连)
+# 软路由 scan-3net.sh 会优先扫描本文件中的所有网段
+# ============================================================
+
+# --- 1. 已实测三网高带宽/低延迟黄金段 ---
+43.168.16.0/24     # ACE HK (实测 114MB/s, 电信32ms/联通54ms/移动84ms 0%丢包)
+43.231.197.0/24    # DATAWING HK (实测 48MB/s, 电信33ms/移动64ms 0%丢包)
+47.80.23.0/24      # 阿里云韩国 ICN (实测 48MB/s, 电信68ms/联通65ms/移动72ms)
+47.80.22.0/24      # 阿里云韩国 ICN 相邻段
+152.175.4.0/24     # ISIF OU HK (实测 41MB/s)
+152.175.9.0/24     # ISIF OU HK (实测 39MB/s, 电信48ms/联通37ms 0%丢包)
+104.251.234.0/24   # ISIF OU HK (实测 63MB/s)
+8.218.102.0/24     # 阿里云香港 HKG (实测 50MB/s)
+8.222.70.0/24      # 阿里云新加坡 SIN (实测 35MB/s, 电信50ms/联通55ms 0%丢包)
+45.94.68.0/24      # MOACK 韩国 (实测 电信64ms/联通55ms/移动96ms)
+
+# --- 2. DMIT 三网精品 (Pro CN2 GIA / EB CMIN2+9929 / 港日) ---
+154.17.2.0/24      # DMIT LAX Pro (CN2 GIA)
+154.17.29.0/24     # DMIT LAX Pro (CN2 GIA)
+154.17.226.0/24    # DMIT LAX EB (CMIN2 + 9929)
+64.186.226.0/24    # DMIT LAX (实测 43MB/s)
+103.117.100.0/24   # DMIT HK Pro (CN2 GIA / 9929 / CMI)
+169.197.142.0/24   # DMIT TYO Pro (CN2 GIA)
+
+# --- 3. 搬瓦工 BandwagonHost (DC6 / DC9 / 香港 CN2 GIA) ---
+162.244.241.0/24   # BWH LAX DC6 (CN2 GIA-E)
+65.49.131.0/24     # BWH LAX DC9 (CN2 GIA)
+67.230.166.0/24    # BWH LAX DC9 (CN2 GIA)
+93.179.124.0/24    # BWH HKHK_8 (香港 CN2 GIA)
+
+# --- 4. 美西三网优化 (ZoroCloud 等 CN2 GIA / 9929 / CMIN2) ---
+38.245.199.0/24    # LAX 9929 + CMIN2
+154.13.5.0/24      # LAX 高防 CN2 GIA
+38.34.13.0/24      # LAX 双程 AS9929
+
+# --- 5. 从软路由历史高速精选库提取的其它亚太/优化段 ---
+23.225.64.0/24     # HKG/HK CNSERVERS LLC (43.90MB/s)
+23.141.52.0/24     # SIN/HK LANDUPS LIMITED (42.97MB/s)
+54.168.245.0/24    # NRT/JP Amazon.com (33.09MB/s)
+158.180.95.0/24    # ICN/KR Oracle Corporation (32.88MB/s)
+34.85.108.0/24     # NRT/JP Google LLC (32.35MB/s)
+3.113.8.0/24       # NRT/JP Amazon.com (31.51MB/s)
+61.15.193.0/24     # HKG/HK Dromatics Systems Pte Ltd (29.75MB/s)
+23.249.25.0/24     # HKG/HK ISIF OU (29.72MB/s)
+54.251.164.0/24    # SIN/SG Amazon.com (29.05MB/s)
+56.10.180.0/24     # SIN/SG Amazon.com (28.63MB/s)
+47.76.55.0/24      # HKG/HK Alibaba (US) Technology Co. (28.47MB/s)
+47.242.162.0/24    # HKG/HK Alibaba (US) Technology Co. (28.37MB/s)
+8.148.212.0/24     # SIN/CN Hangzhou Alibaba Advertising Co. (28.32MB/s)
+34.92.88.0/24      # HKG/HK Google LLC (28.32MB/s)
+13.212.85.0/24     # SIN/SG Amazon.com (28.26MB/s)
+189.105.79.0/24    # HKG/HK HGC Global Communications Limited (27.74MB/s)
+34.92.42.0/24      # HKG/HK Google LLC (27.37MB/s)
+47.83.19.0/24      # HKG/HK Alibaba (US) Technology Co. (27.09MB/s)
+195.172.138.0/24   # SIN/SG Cyberjet Pte. Ltd. (26.40MB/s)
+47.86.103.0/24     # HKG/HK Alibaba (US) Technology Co. (24.99MB/s)
+104.234.177.0/24   # SIN/SG Dromatics Systems Pte Ltd (23.58MB/s)
+15.232.127.0/24    # CGK/ID Amazon.com (23.13MB/s)
+47.91.10.0/24      # SJC/US Alibaba (US) Technology Co. (22.71MB/s)
+64.118.146.0/24    # NRT/JP Eons Data Communications Limited (20.94MB/s)
