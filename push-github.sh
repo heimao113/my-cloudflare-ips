@@ -27,7 +27,7 @@ else
 fi
 
 git add .gitignore README.md config.env.example asns.txt custom-cidrs.txt \
-    scan-3net.sh push-github.sh notify-tg.sh scan-inbox.sh install-bypass.sh \
+    scan-3net.sh push-github.sh notify-tg.sh scan-inbox.sh fetch-hunter.sh install-bypass.sh \
     ip-pool.csv ip-3net-all.csv ip-3net-all.txt ip-3net-best.csv ip-3net-best.txt 2>/dev/null || true
 
 if git diff --cached --quiet; then
