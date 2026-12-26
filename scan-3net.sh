@@ -245,7 +245,8 @@ fi
 
 # 按 /24 去重选取前 GLOBALPING_TOP 个送去测三网
 TMP_CANDS="$BASE/.gp-cands.tmp"
-awk -F'|' '
+awk -F'|' -v tested="$ALL3_CSV" '
+BEGIN { while ((getline t < tested) > 0) { split(t, f, ","); split(f[1], o, "."); if (length(o)==4) seen[o[1]"."o[2]"."o[3]]=1 } close(tested) }
 {
     split($1, o, ".")
     if (length(o) == 4) {
