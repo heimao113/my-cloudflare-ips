@@ -379,6 +379,8 @@ ALL3_TOTAL=$(($(wc -l < "$ALL3_CSV") - 1))
 BEST3_TOTAL=$(($(wc -l < "$BEST_CSV") - 1))
 
 # 推送 GitHub
+if [ "$UPDATED" -eq 1 ] && [ -x "$BASE/sync-cf-dns.sh" ]; then "$BASE/sync-cf-dns.sh" || true; fi
+
 if [ "$AUTO_PUSH_GITHUB" -eq 1 ] && [ -x "$BASE/push-github.sh" ]; then
     if [ "$POOL_NEW" -gt 0 ] || [ "$ALL3_NEW" -gt 0 ] || [ "$BEST3_NEW" -gt 0 ]; then
         if "$BASE/push-github.sh"; then
