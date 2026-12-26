@@ -13,7 +13,7 @@ flock -n 8 || exit 0
 BEST_CSV="$BASE/ip-3net-best.csv"
 BEST_TXT="$BASE/ip-3net-best.txt"
 FAIL_DB="$BASE/.alive-fails.db"
-CHECK_HOST="${CF_DNS_RECORD_NAME:-tg.99999996.xyz}"
+CHECK_HOST="${CF_HEALTH_HOST:-tg.heimaoby.cc.cd}"
 AUTO_PUSH_GITHUB="${AUTO_PUSH_GITHUB:-1}"
 AUTO_SYNC_DNS="${AUTO_SYNC_DNS:-1}"
 
