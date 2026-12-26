@@ -86,6 +86,10 @@ if [ -z "$INPUT_CSV" ]; then
     : > "$CUSTOM_CIDRS"
     : > "$ASN_CIDRS"
 
+    # 优先纳入经三网 Tracer 实锤验证的 premium-cidrs.txt，再纳入 custom-cidrs.txt
+    if [ -f "$BASE/premium-cidrs.txt" ]; then
+        grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}' "$BASE/premium-cidrs.txt" >> "$CUSTOM_CIDRS" || true
+    fi
     if [ -f "$BASE/custom-cidrs.txt" ]; then
         grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}' "$BASE/custom-cidrs.txt" >> "$CUSTOM_CIDRS" || true
     fi
@@ -165,28 +169,24 @@ if [ -z "$INPUT_CSV" ]; then
         exit 0
     fi
 
-    head -n "$NET24_PER_RUN" "$CUSTOM_24" > "$PICKED_24"
-    REM=$((NET24_PER_RUN - $(wc -l < "$PICKED_24" | tr -d ' ')))
-    if [ "$REM" -gt 0 ] && [ "$ASN_CNT" -gt 0 ]; then
+    # 若有未扫的精品/自定义段，每次取 3 个 /24 做全段 1~254 精扫（约 762 IP，温和防风控且绝不漏反代）
+    if [ "$CUST_CNT" -gt 0 ]; then
+        head -n 3 "$CUSTOM_24" > "$PICKED_24"
+        awk '{ for (h = 1; h <= 254; h++) print $0 "." h ":443" }' "$PICKED_24" > "$CAND_FILE"
+    else
         awk -v seed="$(date +%s)" 'BEGIN{srand(seed)} {printf "%.8f\t%s\n", rand(), $0}' "$ASN_24" \
             | sort -n > "$BASE/.asn-24-shuf.tmp"
-        head -n "$REM" "$BASE/.asn-24-shuf.tmp" | cut -f2 >> "$PICKED_24"
-    fi
-
-    awk -v n="$IPS_PER_24" -v cust="$CUSTOM_24" -v seed="$(date +%s)" '
-    BEGIN {
-        srand(seed)
-        while ((getline c < cust) > 0) is_cust[c] = 1
-        close(cust)
-    }
-    {
-        cnt = ($0 in is_cust) ? (n < 24 ? 24 : n) : n
-        for (i = 1; i <= cnt; i++) {
-            host = 1 + int(rand() * 253)
-            print $0 "." host ":443"
+        head -n "$NET24_PER_RUN" "$BASE/.asn-24-shuf.tmp" | cut -f2 > "$PICKED_24"
+        awk -v n="$IPS_PER_24" -v seed="$(date +%s)" '
+        BEGIN { srand(seed) }
+        {
+            for (i = 1; i <= n; i++) {
+                host = 1 + int(rand() * 253)
+                print $0 "." host ":443"
+            }
         }
-    }
-    ' "$PICKED_24" | sort -u > "$CAND_FILE"
+        ' "$PICKED_24" | sort -u > "$CAND_FILE"
+    fi
 
     PICKED_NET_CNT=$(wc -l < "$PICKED_24" | tr -d ' ')
     CAND_CNT=$(wc -l < "$CAND_FILE" | tr -d ' ')
