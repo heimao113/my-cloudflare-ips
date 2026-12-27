@@ -86,6 +86,12 @@ if [ -z "$INPUT_CSV" ]; then
     : > "$CUSTOM_CIDRS"
     : > "$ASN_CIDRS"
 
+    # 扫描前先从 GitHub 拉取飞牛 NAS 新发现的精品 CIDR
+    if [ -d "$BASE/.git" ] && [ -n "${GITHUB_REPO_SSH:-}" ]; then
+        echo "[GitHub] 同步最新仓库数据（拉取飞牛新发现的精品 CIDR）..."
+        GIT_SSH_COMMAND="ssh -y -i /root/.ssh/id_dropbear_cf3net" \
+            git -C "$BASE" pull --rebase --autostash origin "${GITHUB_BRANCH:-main}" 2>&1 || true
+    fi
     # 优先纳入经三网 Tracer 实锤验证的 premium-cidrs.txt，再纳入 custom-cidrs.txt
     if [ -f "$BASE/premium-cidrs.txt" ]; then
         grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}' "$BASE/premium-cidrs.txt" >> "$CUSTOM_CIDRS" || true
