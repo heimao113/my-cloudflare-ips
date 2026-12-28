@@ -44,8 +44,9 @@ while IFS=',' read -r ip port spd lat dc loc org upd; do
         COLO=$(printf '%s\n' "$RES" | sed -n 's/^colo=\([A-Z]\{3\}\).*/\1/p' | head -n 1)
 
         if [ "$CODE" = "200" ] && [ -n "$COLO" ]; then
-            MS_NUM=$(awk -v c="$CONN" 'BEGIN{printf "%.0f", c*1000}')
-            printf 'OK|%s|%s|%s|%s|%s|%s|%s|%s\n' "$ip" "$port" "$spd" "${MS_NUM}ms" "$COLO" "$loc" "$org" "$MS_NUM" > "$WORK_DIR/${IDX}.res"
+            MS_NUM=$(awk -v c="$CONN" 'BEGIN{printf "%d", c*1000}')
+            MS_KEY=$(printf '%06d' "$MS_NUM")
+            printf 'OK|%s|%s|%s|%s|%s|%s|%s|%s\n' "$ip" "$port" "$spd" "${MS_NUM}ms" "$COLO" "$loc" "$org" "$MS_KEY" > "$WORK_DIR/${IDX}.res"
         else
             printf 'FAIL|%s|%s|%s|%s|%s|%s|%s|%s\n' "$ip" "$port" "$spd" "$lat" "$dc" "$loc" "$org" "${CODE:-000}" > "$WORK_DIR/${IDX}.res"
         fi
@@ -84,7 +85,7 @@ for f in "$WORK_DIR"/*.res; do
             REMOVED_CNT=$((REMOVED_CNT + 1))
         else
             echo "${ip}:${port} ${fails}" >> "$TMP_FAIL"
-            echo "99999|${ip},${port},${spd},${lat},${dc},${loc},${org},${upd:-$FINISH_TIME}" >> "$TMP_OUT"
+            echo "999999|${ip},${port},${spd},${lat},${dc},${loc},${org},${upd:-$FINISH_TIME}" >> "$TMP_OUT"
             WARN_CNT=$((WARN_CNT + 1))
         fi
     fi
@@ -95,7 +96,7 @@ mv "$TMP_FAIL" "$FAIL_DB"
 # 写回 ip-pool.csv：按最新实测延迟升序排列（低延迟活 IP 排最前）
 {
     echo "IP,端口,电信实测速度,电信本地延迟,数据中心,地区,ASN组织,更新时间"
-    sort -t'|' -k1,1n "$TMP_OUT" | cut -d'|' -f2-
+    sort "$TMP_OUT" | cut -d'|' -f2-
 } > "$POOL_CSV"
 
 rm -rf "$WORK_DIR" "$TMP_OUT"
