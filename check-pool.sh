@@ -2,7 +2,7 @@
 # 每 30 分钟对本地高速池 (ip-pool.csv) 执行电信直连测延迟与测活 (绕过 OpenBox & FakeIP)
 # 并发校验 /cdn-cgi/trace，更新实时握手延迟，连续 3 次失效自动移出高速池
 set -eu
-export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 BASE="/usr/share/cf3net"
 LOCK_FILE="$BASE/check-pool.lock"
