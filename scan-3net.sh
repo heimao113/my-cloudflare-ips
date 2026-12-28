@@ -172,7 +172,10 @@ if [ -z "$INPUT_CSV" ]; then
     if [ $((CUST_CNT + ASN_CNT)) -eq 0 ]; then
         echo "[提示] 所有 /24 网段已扫完一轮，重置 scanned-24.txt 开启新一轮。"
         : > "$SCANNED_24"
-        exit 0
+        expand_cidrs "$CUSTOM_CIDRS" > "$CUSTOM_24"
+        expand_cidrs "$ASN_CIDRS" > "$ASN_24"
+        CUST_CNT=$(wc -l < "$CUSTOM_24" | tr -d ' ')
+        ASN_CNT=$(wc -l < "$ASN_24" | tr -d ' ')
     fi
 
     # 若有未扫的精品/自定义段，每次取 3 个 /24 做全段 1~254 精扫（约 762 IP，温和防风控且绝不漏反代）
@@ -354,7 +357,7 @@ if [ "$GP_CNT" -gt 0 ]; then
             grep -v "^${ip}," "$ALL3_CSV" > "${ALL3_CSV}.tmp" || true
             echo "$ROW" >> "${ALL3_CSV}.tmp"
             head -n 1 "${ALL3_CSV}.tmp" > "$ALL3_CSV"
-            tail -n +2 "${ALL3_CSV}.tmp" | sort -t',' -k14,14n >> "$ALL3_CSV"
+            tail -n +2 "${ALL3_CSV}.tmp" | awk -F',' '{printf "%010.2f|%s\n", $14+0, $0}' | sort | cut -d'|' -f2- >> "$ALL3_CSV"
             rm -f "${ALL3_CSV}.tmp"
         fi
 
@@ -368,7 +371,7 @@ if [ "$GP_CNT" -gt 0 ]; then
             grep -v "^${ip}," "$BEST_CSV" > "${BEST_CSV}.tmp" || true
             echo "$ROW" >> "${BEST_CSV}.tmp"
             head -n 1 "${BEST_CSV}.tmp" > "$BEST_CSV"
-            tail -n +2 "${BEST_CSV}.tmp" | sort -t',' -k14,14n >> "$BEST_CSV"
+            tail -n +2 "${BEST_CSV}.tmp" | awk -F',' '{printf "%010.2f|%s\n", $14+0, $0}' | sort | cut -d'|' -f2- >> "$BEST_CSV"
             rm -f "${BEST_CSV}.tmp"
         fi
 
