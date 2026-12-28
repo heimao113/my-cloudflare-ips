@@ -321,10 +321,14 @@ def trace_net24(net24: str, token: str = "") -> tuple[str, dict] | tuple[None, s
     cm_tag, cm_rtt, cm_p = analyze_isp_route(cm_items, "CM")
 
     p_cnt = ct_p + cu_p + cm_p
-    if p_cnt >= 2:
-        grade = "S级-多网精品"
-    elif p_cnt == 1:
-        grade = "A级-单网精品"
+    if ct_p == 1 and p_cnt == 3:
+        grade = "S+级-三网满血"
+    elif ct_p == 1 and p_cnt >= 2:
+        grade = "S级-电信CN2多网精品"
+    elif ct_p == 1:
+        grade = "A级-电信CN2精品"
+    elif p_cnt >= 2:
+        grade = "B级-联移精品(电信163)"
     elif (0 < ct_rtt < 90) and (0 < cu_rtt < 90):
         grade = "A级-低延迟直连"
     else:
@@ -446,7 +450,7 @@ def main() -> int:
         traced_count += 1
 
         # S级 / A级 写入 premium-cidrs.txt
-        if grade != "普通" and net24 not in premium_nets:
+        if grade in ("S+级-三网满血", "S级-电信CN2多网精品", "A级-电信CN2精品", "A级-低延迟直连") and net24 not in premium_nets:
             premium_nets.add(net24)
             entry = (
                 f"{net24:<18} # [{grade}] "
