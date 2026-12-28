@@ -73,10 +73,14 @@ if [ "$METHOD" = "POST" ]; then
             ADDED_LIST=""
             NOW_D=$(date '+%F')
 
-            for token in $(printf '%s' "$RAW_CIDRS" | tr ',;\r\n' '    '); do
-                token=$(printf '%s' "$token" | sed 's/#.*//;s/:[0-9]*$//')
-                [ -z "$token" ] && continue
+            # 先从整段粘贴文本中智能提取所有 IP / CIDR（兼容 IP:端口#备注、表格、自由文本）
+            EXTRACTED=$(printf '%s\n' "$RAW_CIDRS" | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?' || true)
+            if [ -z "$EXTRACTED" ]; then
+                send_json '{"ok":false,"message":"未识别到有效的 IPv4 地址或 CIDR 网段"}'
+                exit 0
+            fi
 
+            for token in $EXTRACTED; do
                 # 自动把裸 IP 转为 /24 网段，或校验已有 CIDR
                 if printf '%s' "$token" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
                     cidr=$(printf '%s' "$token" | awk -F'.' '$1<=255&&$2<=255&&$3<=255&&$4<=255 {printf "%d.%d.%d.0/24", $1, $2, $3}')
@@ -91,13 +95,14 @@ if [ "$METHOD" = "POST" ]; then
                     continue
                 fi
 
-                if grep -Eq "^${cidr}([[:space:]]|$)" "$BASE/premium-cidrs.txt"; then
+                # 精确去重：检查是否已存在于 premium-cidrs.txt（含本次已写入的，自动合并同 /24 重复粘贴）
+                if awk -v c="$cidr" '$1 == c {found=1; exit} END{exit !found}' "$BASE/premium-cidrs.txt"; then
                     SKIPPED=$((SKIPPED + 1))
                     continue
                 fi
 
                 printf '%-18s # [手动添加] %s (%s)\n' "$cidr" "$NOTE" "$NOW_D" >> "$BASE/premium-cidrs.txt"
-                if ! grep -Eq "^${cidr}([[:space:]]|$)" "$BASE/custom-cidrs.txt"; then
+                if ! awk -v c="$cidr" '$1 == c {found=1; exit} END{exit !found}' "$BASE/custom-cidrs.txt"; then
                     printf '%-18s # [手动添加] %s (%s)\n' "$cidr" "$NOTE" "$NOW_D" >> "$BASE/custom-cidrs.txt"
                 fi
                 ADDED=$((ADDED + 1))
@@ -105,8 +110,8 @@ if [ "$METHOD" = "POST" ]; then
             done
 
             if [ "$ADDED" -eq 0 ]; then
-                MSG="未新增网段（已存在 ${SKIPPED} 个，格式无效 ${INVALID} 个）"
-                send_json "$(jq -n --arg msg "$MSG" '{ok:false, message:$msg}')"
+                MSG="全部重复未新增（自动去重跳过 ${SKIPPED} 个已有网段）"
+                send_json "$(jq -n --arg msg "$MSG" --argjson skipped "$SKIPPED" '{ok:false, skipped:$skipped, message:$msg}')"
                 exit 0
             fi
 
@@ -117,11 +122,11 @@ if [ "$METHOD" = "POST" ]; then
             fi
 
             if [ "$PUSH_OK" -eq 1 ]; then
-                MSG="已添加 ${ADDED} 个精品段（${ADDED_LIST% }）并推送到 GitHub，软路由与飞牛将自动同步"
+                MSG="已新增 ${ADDED} 个精品段（自动去重跳过 ${SKIPPED} 个重复），已推送到 GitHub"
             else
-                MSG="已添加 ${ADDED} 个精品段到本地（跳过重复 ${SKIPPED}），GitHub 推送异常请查看日志"
+                MSG="已新增 ${ADDED} 个精品段（去重跳过 ${SKIPPED} 个），GitHub 推送异常请查看日志"
             fi
-            send_json "$(jq -n --arg msg "$MSG" --argjson added "$ADDED" '{ok:true, added:$added, message:$msg}')"
+            send_json "$(jq -n --arg msg "$MSG" --argjson added "$ADDED" --argjson skipped "$SKIPPED" '{ok:true, added:$added, skipped:$skipped, message:$msg}')"
             exit 0
             ;;
         *)
