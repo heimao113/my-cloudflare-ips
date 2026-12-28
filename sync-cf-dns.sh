@@ -12,7 +12,7 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 BASE="/usr/share/cf3net"
 LOCK_FILE="$BASE/sync-cf-dns.lock"
 exec 7>"$LOCK_FILE"
-flock -w 30 7 || exit 0
+flock -n 7 || exit 0
 
 [ -f "$BASE/config.env" ] && source "$BASE/config.env"
 
