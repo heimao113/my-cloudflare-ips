@@ -1,0 +1,200 @@
+#!/bin/bash
+set -u
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export HOME="/root"
+
+BASE="/usr/share/cf3net"
+QS="${QUERY_STRING:-}"
+METHOD="${REQUEST_METHOD:-GET}"
+
+# Extract action parameter safely
+ACTION=$(printf '%s' "$QS" | tr '&' '\n' | sed -n 's/^action=//p' | head -n 1 | tr -cd 'a-zA-Z0-9_-')
+[ -z "$ACTION" ] && ACTION="status"
+
+send_json() {
+    printf 'Status: 200 OK\r\n'
+    printf 'Content-Type: application/json; charset=utf-8\r\n'
+    printf 'Cache-Control: no-store, no-cache, must-revalidate\r\n\r\n'
+    printf '%s\n' "$1"
+}
+
+# Handle control actions (POST)
+if [ "$METHOD" = "POST" ]; then
+    case "$ACTION" in
+        run_scan)
+            if pgrep -f "/usr/share/cf3net/scan-3net.sh" >/dev/null 2>&1; then
+                send_json '{"ok":false,"message":"三网扫描任务已在运行中"}'
+            else
+                nohup /usr/share/cf3net/scan-3net.sh >> "$BASE/cron-scan.log" 2>&1 </dev/null &
+                send_json '{"ok":true,"message":"已启动三网扫描任务，日志将实时刷新"}'
+            fi
+            exit 0
+            ;;
+        run_check)
+            if pgrep -f "/usr/share/cf3net/check-alive.sh" >/dev/null 2>&1; then
+                send_json '{"ok":false,"message":"每小时测活任务已在运行中"}'
+            else
+                nohup /usr/share/cf3net/check-alive.sh >> "$BASE/check-alive.log" 2>&1 </dev/null &
+                send_json '{"ok":true,"message":"已启动精品库测活任务"}'
+            fi
+            exit 0
+            ;;
+        sync_dns)
+            nohup /usr/share/cf3net/sync-cf-dns.sh >> "$BASE/check-alive.log" 2>&1 </dev/null &
+            send_json '{"ok":true,"message":"已触发 Cloudflare DNS 优选同步"}'
+            exit 0
+            ;;
+        sync_git)
+            nohup /usr/share/cf3net/push-github.sh >> "$BASE/cron-scan.log" 2>&1 </dev/null &
+            send_json '{"ok":true,"message":"已触发 GitHub 双向同步（拉取飞牛新段并推送）"}'
+            exit 0
+            ;;
+        stop_scan)
+            pkill -f "/usr/share/cf3net/scan-3net.sh" 2>/dev/null || true
+            pkill -f "cfdata.*-nsb" 2>/dev/null || true
+            send_json '{"ok":true,"message":"已发送停止扫描信号"}'
+            exit 0
+            ;;
+        *)
+            send_json '{"ok":false,"message":"未知操作"}'
+            exit 0
+            ;;
+    esac
+fi
+
+# Status & live telemetry (GET)
+SCAN_PID=$(pgrep -f "/usr/share/cf3net/scan-3net.sh" | head -n 1 || true)
+CHECK_PID=$(pgrep -f "/usr/share/cf3net/check-alive.sh" | head -n 1 || true)
+CFDATA_PID=$(pgrep -f "cfdata.*-nsb" | head -n 1 || true)
+
+SCAN_RUNNING=false; [ -n "$SCAN_PID" ] && SCAN_RUNNING=true
+CHECK_RUNNING=false; [ -n "$CHECK_PID" ] && CHECK_RUNNING=true
+CFDATA_RUNNING=false; [ -n "$CFDATA_PID" ] && CFDATA_RUNNING=true
+
+# Non-sensitive config values only
+CFDATA_SPEED_MIN="1"
+BEST_MIN_SPEED="3"
+BEST_MAX_SCORE="260"
+CFDATA_THREADS="40"
+if [ -f "$BASE/config.env" ]; then
+    v=$(sed -n 's/.*CFDATA_SPEED_MIN:=\([0-9.]*\).*/\1/p' "$BASE/config.env" | head -n 1); [ -n "$v" ] && CFDATA_SPEED_MIN="$v"
+    v=$(sed -n 's/.*BEST_MIN_SPEED:=\([0-9.]*\).*/\1/p' "$BASE/config.env" | head -n 1); [ -n "$v" ] && BEST_MIN_SPEED="$v"
+    v=$(sed -n 's/.*BEST_MAX_SCORE:=\([0-9.]*\).*/\1/p' "$BASE/config.env" | head -n 1); [ -n "$v" ] && BEST_MAX_SCORE="$v"
+    v=$(sed -n 's/.*CFDATA_THREADS:=\([0-9.]*\).*/\1/p' "$BASE/config.env" | head -n 1); [ -n "$v" ] && CFDATA_THREADS="$v"
+fi
+
+count_lines() {
+    if [ -f "$1" ]; then
+        grep -cvE '^[[:space:]]*(#|$)' "$1" 2>/dev/null || echo 0
+    else
+        echo 0
+    fi
+}
+
+count_csv_rows() {
+    if [ -f "$1" ]; then
+        c=$(wc -l < "$1" 2>/dev/null | tr -d ' ')
+        [ "$c" -gt 0 ] && echo $((c - 1)) || echo 0
+    else
+        echo 0
+    fi
+}
+
+BEST_CNT=$(count_lines "$BASE/ip-3net-best.txt")
+ALL_CNT=$(count_lines "$BASE/ip-3net-all.txt")
+POOL_CNT=$(count_csv_rows "$BASE/ip-pool.csv")
+PREMIUM_CNT=$(count_lines "$BASE/premium-cidrs.txt")
+TRACED_CNT=$(count_csv_rows "$BASE/trace-results.csv")
+SCANNED24_CNT=$(count_lines "$BASE/scanned-24.txt")
+
+LAST_COMMIT=$(/usr/bin/git -c safe.directory="$BASE" -C "$BASE" log -1 --format='%h %ci %s' 2>/dev/null || echo "无记录")
+NOW_TIME=$(date '+%Y-%m-%d %H:%M:%S')
+LOAD_AVG=$(awk '{print $1" "$2" "$3}' /proc/loadavg 2>/dev/null || echo "-")
+
+# Convert CSV files to JSON arrays via jq
+csv_to_json() {
+    local file="$1"
+    local limit="${2:-200}"
+    if [ ! -s "$file" ]; then
+        echo '[]'
+        return
+    fi
+    tail -n +2 "$file" | head -n "$limit" | jq -R -s '
+        split("\n") | map(select(length > 0) | split(","))
+    '
+}
+
+BEST_JSON=$(csv_to_json "$BASE/ip-3net-best.csv" 100)
+TRACE_JSON=$(if [ -s "$BASE/trace-results.csv" ]; then tail -n +2 "$BASE/trace-results.csv" | tail -n 80 | jq -R -s 'split("\n") | map(select(length > 0) | split(",")) | reverse'; else echo '[]'; fi)
+POOL_JSON=$(csv_to_json "$BASE/ip-pool.csv" 60)
+
+SCAN_LOG=$(if [ -f "$BASE/cron-scan.log" ]; then tail -n 120 "$BASE/cron-scan.log" | jq -R -s '.'; else echo '""'; fi)
+CHECK_LOG=$(if [ -f "$BASE/check-alive.log" ]; then tail -n 120 "$BASE/check-alive.log" | jq -R -s '.'; else echo '""'; fi)
+BEST_TXT=$(if [ -f "$BASE/ip-3net-best.txt" ]; then jq -R -s '.' "$BASE/ip-3net-best.txt"; else echo '""'; fi)
+CRON_LIST=$(crontab -l 2>/dev/null | grep -i 'cf3net' | jq -R -s '.' || echo '""')
+
+printf 'Status: 200 OK\r\n'
+printf 'Content-Type: application/json; charset=utf-8\r\n'
+printf 'Cache-Control: no-store, no-cache, must-revalidate\r\n\r\n'
+
+jq -n \
+    --arg now "$NOW_TIME" \
+    --arg load "$LOAD_AVG" \
+    --arg lastCommit "$LAST_COMMIT" \
+    --arg scanPid "$SCAN_PID" \
+    --arg checkPid "$CHECK_PID" \
+    --arg cfdataPid "$CFDATA_PID" \
+    --argjson scanRunning "$SCAN_RUNNING" \
+    --argjson checkRunning "$CHECK_RUNNING" \
+    --argjson cfdataRunning "$CFDATA_RUNNING" \
+    --arg speedMin "$CFDATA_SPEED_MIN" \
+    --arg bestSpeedMin "$BEST_MIN_SPEED" \
+    --arg bestMaxScore "$BEST_MAX_SCORE" \
+    --arg threads "$CFDATA_THREADS" \
+    --argjson bestCnt "$BEST_CNT" \
+    --argjson allCnt "$ALL_CNT" \
+    --argjson poolCnt "$POOL_CNT" \
+    --argjson premiumCnt "$PREMIUM_CNT" \
+    --argjson tracedCnt "$TRACED_CNT" \
+    --argjson scanned24Cnt "$SCANNED24_CNT" \
+    --argjson bestRows "$BEST_JSON" \
+    --argjson traceRows "$TRACE_JSON" \
+    --argjson poolRows "$POOL_JSON" \
+    --argjson scanLog "$SCAN_LOG" \
+    --argjson checkLog "$CHECK_LOG" \
+    --argjson bestTxt "$BEST_TXT" \
+    --argjson cronList "$CRON_LIST" \
+    '{
+        now: $now,
+        load: $load,
+        lastCommit: $lastCommit,
+        processes: {
+            scanRunning: $scanRunning,
+            scanPid: $scanPid,
+            checkRunning: $checkRunning,
+            checkPid: $checkPid,
+            cfdataRunning: $cfdataRunning,
+            cfdataPid: $cfdataPid
+        },
+        config: {
+            speedMin: $speedMin,
+            bestSpeedMin: $bestSpeedMin,
+            bestMaxScore: $bestMaxScore,
+            threads: $threads
+        },
+        counts: {
+            best: $bestCnt,
+            all3net: $allCnt,
+            pool: $poolCnt,
+            premiumCidrs: $premiumCnt,
+            tracedCidrs: $tracedCnt,
+            scanned24: $scanned24Cnt
+        },
+        bestRows: $bestRows,
+        traceRows: $traceRows,
+        poolRows: $poolRows,
+        scanLog: $scanLog,
+        checkLog: $checkLog,
+        bestTxt: $bestTxt,
+        cronList: $cronList
+    }'
