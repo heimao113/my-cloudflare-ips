@@ -12,6 +12,7 @@ flock -n 9 || exit 0
 [ -f "$BASE/config.env" ] && source "$BASE/config.env"
 
 POOL_CSV="$BASE/ip-pool.csv"
+POOL_TXT="$BASE/ip-pool.txt"
 FAIL_DB="$BASE/.pool-fails.db"
 CONCURRENCY="${POOL_CHECK_THREADS:-10}"
 AUTO_PUSH_GITHUB="${AUTO_PUSH_GITHUB:-1}"
@@ -99,6 +100,7 @@ mv "$TMP_FAIL" "$FAIL_DB"
     sort "$TMP_OUT" | cut -d'|' -f2-
 } > "$POOL_CSV"
 
+tail -n +2 "$POOL_CSV" | awk -F',' '$2!=80 && $2!=8080 && $2!=8880 && $2!=2052 && $2!=2082 && $2!=2086 && $2!=2095 {print $1":"$2"#"$5"-"$3"-"$4}' > "$POOL_TXT"
 rm -rf "$WORK_DIR" "$TMP_OUT"
 
 echo "[$FINISH_TIME] 高速池测活完成：存活 ${ALIVE_CNT} 个，警告观察 ${WARN_CNT} 个，连续失效淘汰 ${REMOVED_CNT} 个。"
