@@ -1,8 +1,7 @@
 #!/bin/bash
-# 每 30 分钟对三网精品库 (ip-3net-best.csv) 进行真实电信直连测活 (绕过 OpenBox & FakeIP)
-# 测不到延迟（连接失败/非 200 或三网存在 -1 无延迟）直接淘汰
-# 使用补零数字键严格按综合分升序排列（修复 BusyBox sort 排序失效问题）
-# 测活完毕自动同步多优选域名 DNS；有淘汰变化时推送 GitHub + 发 TG 通知
+# 每 30 分钟对三网精品库 (ip-3net-best.csv) 进行真实电信直连压测 (绕过 OpenBox & FakeIP)
+# 连续 3 次短超时 TCP/TLS 探测：任意 1 次超时/非 200，或握手 > 500ms（触发 TCP 丢包重传），或三网缺延迟(-1)，直接淘汰
+# 测活完毕自动同步 5 个优选域名 DNS；有淘汰变化时推送 GitHub + 发 TG 通知
 set -eu
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
@@ -18,6 +17,7 @@ BEST_TXT="$BASE/ip-3net-best.txt"
 CHECK_HOST="${CF_HEALTH_HOST:-tg.heimaoby.cc.cd}"
 AUTO_PUSH_GITHUB="${AUTO_PUSH_GITHUB:-1}"
 AUTO_SYNC_DNS="${AUTO_SYNC_DNS:-1}"
+MAX_HANDSHAKE_MS="${BEST_MAX_HANDSHAKE_MS:-500}"
 
 [ ! -s "$BEST_CSV" ] && exit 0
 
@@ -31,7 +31,7 @@ for lf in "$BASE/cron-scan.log" "$BASE/check-alive.log" "$BASE/check-pool.log"; 
     fi
 done
 
-echo "[$(date '+%F %T')] 开始对精品库执行 30 分钟测活 (目标校验: ${CHECK_HOST}/health，测不到延迟直接淘汰)..."
+echo "[$(date '+%F %T')] 开始对精品库执行 30 分钟防丢包压测 (连续 3 次探测，单次握手上限 ${MAX_HANDSHAKE_MS}ms)..."
 
 TMP_OUT="$BASE/.best-alive.tmp"
 : > "$TMP_OUT"
@@ -46,33 +46,49 @@ while IFS=',' read -r ip port spd lat dc loc org ct_a ct_l cu_a cu_l cm_a cm_l s
 
     # 若三网任意一网测不到延迟 (-1)，直接淘汰
     if [ "$ct_a" = "-1" ] || [ "$cu_a" = "-1" ] || [ "$cm_a" = "-1" ]; then
-        echo "  [淘汰] ${ip}:${port} (${dc} ${spd}) 存在未测出延迟的三网项 (电信=${ct_a} 联通=${cu_a} 移动=${cm_a}) -> 直接移出精品库"
+        echo "  [淘汰] ${ip}:${port} (${dc} ${spd}) 存在未测出延迟的三网项 -> 直接移出精品库"
         REMOVED_CNT=$((REMOVED_CNT + 1))
         REMOVED_LIST="${REMOVED_LIST}
 ❌ <code>${ip}:${port}</code> (${dc} ${spd}, 三网缺延迟)"
         continue
     fi
 
-    # 通过 cfdirect 物理直连电信校验 443 + TLS + /health (超时 5 秒)
-    RES=$(cfdirect "curl -s --max-time 5 --resolve ${CHECK_HOST}:443:${ip} -w '|%{http_code}|%{time_connect}' https://${CHECK_HOST}/health 2>/dev/null" || echo "|000|9.999")
-    CODE=$(echo "$RES" | awk -F'|' '{print $(NF-1)}')
-    CONN=$(echo "$RES" | awk -F'|' '{print $NF}')
+    # 连续 3 次直连电信探测，抓出晚高峰 SYN 丢包重传（握手 > 500ms）或超时
+    FAIL_REASON=""
+    SUM_MS=0
+    TRACE_MS=""
+    for k in 1 2 3; do
+        RES=$(cfdirect "curl -s --connect-timeout 1.5 --max-time 2.5 --resolve ${CHECK_HOST}:443:${ip} -w '|%{http_code}|%{time_connect}' https://${CHECK_HOST}/health 2>/dev/null" || echo "|000|9.999")
+        CODE=$(echo "$RES" | awk -F'|' '{print $(NF-1)}')
+        CONN=$(echo "$RES" | awk -F'|' '{print $NF}')
+        MS_INT=$(awk -v c="$CONN" 'BEGIN{printf "%d", c*1000}')
+        if [ "$CODE" != "200" ] || [ "$MS_INT" -le 0 ]; then
+            FAIL_REASON="第${k}次失败(code=${CODE})"
+            break
+        fi
+        if [ "$MS_INT" -gt "$MAX_HANDSHAKE_MS" ]; then
+            FAIL_REASON="第${k}次丢包重传(握手${MS_INT}ms>${MAX_HANDSHAKE_MS}ms)"
+            break
+        fi
+        SUM_MS=$((SUM_MS + MS_INT))
+        TRACE_MS="${TRACE_MS}${MS_INT}ms/"
+    done
 
-    if [ "$CODE" = "200" ] && awk -v c="$CONN" 'BEGIN{exit !(c+0 > 0 && c+0 < 5)}'; then
-        MS=$(awk -v c="$CONN" 'BEGIN{printf "%dms", c*1000}')
+    if [ -z "$FAIL_REASON" ]; then
+        AVG_MS=$((SUM_MS / 3))
         SCORE_KEY=$(awk -v s="${score:-9999}" 'BEGIN{printf "%010.2f", s+0}')
-        echo "  [存活] ${ip}:${port} (${dc} ${spd}) 综合分=${score} 握手=${MS}"
-        echo "${SCORE_KEY}|${ip},${port},${spd},${MS},${dc},${loc},${org},${ct_a},${ct_l},${cu_a},${cu_l},${cm_a},${cm_l},${score},${upd}" >> "$TMP_OUT"
+        echo "  [存活] ${ip}:${port} (${dc} ${spd}) 综合分=${score} 3次握手=${TRACE_MS%/} (均${AVG_MS}ms)"
+        echo "${SCORE_KEY}|${ip},${port},${spd},${AVG_MS}ms,${dc},${loc},${org},${ct_a},${ct_l},${cu_a},${cu_l},${cm_a},${cm_l},${score},${upd}" >> "$TMP_OUT"
         ALIVE_CNT=$((ALIVE_CNT + 1))
     else
-        echo "  [淘汰] ${ip}:${port} (${dc} ${spd}) 测不到延迟/测活失败 (code=${CODE}) -> 直接移出精品库"
+        echo "  [淘汰] ${ip}:${port} (${dc} ${spd}) ${FAIL_REASON} -> 直接移出精品库"
         REMOVED_CNT=$((REMOVED_CNT + 1))
         REMOVED_LIST="${REMOVED_LIST}
-❌ <code>${ip}:${port}</code> (${dc} ${spd}, code=${CODE})"
+❌ <code>${ip}:${port}</code> (${dc} ${spd}, ${FAIL_REASON})"
     fi
 done < "$BEST_CSV"
 
-# 严格按补零综合分升序写回 BEST_CSV（修复 BusyBox sort -k14,14n 失效问题）
+# 严格按补零综合分升序写回 BEST_CSV
 {
     echo "IP,端口,电信实测速度,电信本地延迟,数据中心,地区,ASN组织,电信延迟ms,电信丢包%,联通延迟ms,联通丢包%,移动延迟ms,移动丢包%,综合分,更新时间"
     sort "$TMP_OUT" | cut -d'|' -f2-
@@ -82,7 +98,7 @@ tail -n +2 "$BEST_CSV" | awk -F',' '{print $1":"$2"#"$5"-"$3}' > "$BEST_TXT"
 
 echo "[$(date '+%F %T')] 测活完成：存活 ${ALIVE_CNT} 个，直接淘汰 ${REMOVED_CNT} 个。"
 
-# 每 30 分钟测活完自动检查并同步 5 个优选域名 DNS（无变化则自动跳过不消耗 API）
+# 每 30 分钟测活完自动同步 5 个优选域名 DNS
 if [ "$AUTO_SYNC_DNS" -eq 1 ] && [ -x "$BASE/sync-cf-dns.sh" ]; then
     "$BASE/sync-cf-dns.sh" || true
 fi
@@ -90,10 +106,10 @@ fi
 if [ "$REMOVED_CNT" -gt 0 ]; then
     [ "$AUTO_PUSH_GITHUB" -eq 1 ] && [ -x "$BASE/push-github.sh" ] && "$BASE/push-github.sh" || true
     if [ -x "$BASE/notify-tg.sh" ]; then
-        "$BASE/notify-tg.sh" "🩺 <b>精品库 30 分钟测活报告</b>
+        "$BASE/notify-tg.sh" "🩺 <b>精品库 30 分钟防丢包测活报告</b>
 🕒 时间：$(date '+%F %T')
 ✅ 当前存活：<b>${ALIVE_CNT}</b> 个
-🗑️ 测不到延迟直接淘汰：<b>${REMOVED_CNT}</b> 个${REMOVED_LIST}
-已自动同步多优选域名 DNS 与 GitHub。" || true
+🗑️ 丢包/失效淘汰：<b>${REMOVED_CNT}</b> 个${REMOVED_LIST}
+已自动同步 5 个优选域名 DNS 与 GitHub。" || true
     fi
 fi
