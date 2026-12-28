@@ -1,6 +1,6 @@
 #!/bin/bash
 set -u
-export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export HOME="/root"
 
 BASE="/usr/share/cf3net"
@@ -25,27 +25,27 @@ if [ "$METHOD" = "POST" ]; then
             if pgrep -f "/usr/share/cf3net/scan-3net.sh" >/dev/null 2>&1; then
                 send_json '{"ok":false,"message":"三网扫描任务已在运行中"}'
             else
-                nohup /usr/share/cf3net/scan-3net.sh >> "$BASE/cron-scan.log" 2>&1 </dev/null &
+                ( trap '' HUP; /usr/share/cf3net/scan-3net.sh >> "$BASE/cron-scan.log" 2>&1 </dev/null & )
                 send_json '{"ok":true,"message":"已启动三网扫描任务，日志将实时刷新"}'
             fi
             exit 0
             ;;
         run_check)
             if pgrep -f "/usr/share/cf3net/check-alive.sh" >/dev/null 2>&1; then
-                send_json '{"ok":false,"message":"每小时测活任务已在运行中"}'
+                send_json '{"ok":false,"message":"测活任务已在运行中"}'
             else
-                nohup /usr/share/cf3net/check-alive.sh >> "$BASE/check-alive.log" 2>&1 </dev/null &
+                ( trap '' HUP; /usr/share/cf3net/check-alive.sh >> "$BASE/check-alive.log" 2>&1 </dev/null & )
                 send_json '{"ok":true,"message":"已启动精品库测活任务"}'
             fi
             exit 0
             ;;
         sync_dns)
-            nohup /usr/share/cf3net/sync-cf-dns.sh >> "$BASE/check-alive.log" 2>&1 </dev/null &
+            ( trap '' HUP; /usr/share/cf3net/sync-cf-dns.sh >> "$BASE/check-alive.log" 2>&1 </dev/null & )
             send_json '{"ok":true,"message":"已触发 Cloudflare DNS 优选同步"}'
             exit 0
             ;;
         sync_git)
-            nohup /usr/share/cf3net/push-github.sh >> "$BASE/cron-scan.log" 2>&1 </dev/null &
+            ( trap '' HUP; /usr/share/cf3net/push-github.sh >> "$BASE/cron-scan.log" 2>&1 </dev/null & )
             send_json '{"ok":true,"message":"已触发 GitHub 双向同步（拉取飞牛新段并推送）"}'
             exit 0
             ;;
