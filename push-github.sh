@@ -28,7 +28,7 @@ else
 fi
 
 git add .gitignore README.md config.env.example asns.txt custom-cidrs.txt premium-cidrs.txt trace-results.csv \
-    scan-3net.sh push-github.sh notify-tg.sh scan-inbox.sh fetch-hunter.sh trace-3net.sh check-alive.sh sync-cf-dns.sh install-bypass.sh \
+    scan-3net.sh push-github.sh notify-tg.sh scan-inbox.sh fetch-hunter.sh trace-3net.sh check-alive.sh check-pool.sh sync-cf-dns.sh install-bypass.sh \
     nas-discover/discover-cidrs.py nas-discover/config.env.example web/index.html web/cgi-bin/api \
     ip-pool.csv ip-3net-all.csv ip-3net-all.txt ip-3net-best.csv ip-3net-best.txt 2>/dev/null || true
 
