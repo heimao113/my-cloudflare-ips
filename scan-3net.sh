@@ -252,13 +252,15 @@ fi
 # 按 /24 去重选取前 GLOBALPING_TOP 个送去测三网
 TMP_CANDS="$BASE/.gp-cands.tmp"
 awk -F'|' -v tested="$ALL3_CSV" '
-BEGIN { while ((getline t < tested) > 0) { split(t, f, ","); split(f[1], o, "."); if (length(o)==4) seen[o[1]"."o[2]"."o[3]]=1 } close(tested) }
+BEGIN { while ((getline t < tested) > 0) { split(t, f, ","); if (f[1] != "") seen_ip[f[1]] = 1 } close(tested) }
 {
+    if ($1 in seen_ip) next
+    seen_ip[$1] = 1
     split($1, o, ".")
     if (length(o) == 4) {
         net = o[1]"."o[2]"."o[3]
-        if (net in seen) next
-        seen[net] = 1
+        if (net_cnt[net] >= 2) next
+        net_cnt[net]++
     }
     print $0
 }
