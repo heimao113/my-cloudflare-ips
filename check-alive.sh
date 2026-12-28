@@ -14,6 +14,8 @@ flock -n 8 || exit 0
 
 BEST_CSV="$BASE/ip-3net-best.csv"
 BEST_TXT="$BASE/ip-3net-best.txt"
+ALL3_CSV="$BASE/ip-3net-all.csv"
+ALL3_TXT="$BASE/ip-3net-all.txt"
 CHECK_HOST="${CF_HEALTH_HOST:-tg.heimaoby.cc.cd}"
 AUTO_PUSH_GITHUB="${AUTO_PUSH_GITHUB:-1}"
 AUTO_SYNC_DNS="${AUTO_SYNC_DNS:-1}"
@@ -96,15 +98,51 @@ done < "$BEST_CSV"
 rm -f "$TMP_OUT"
 tail -n +2 "$BEST_CSV" | awk -F',' '{print $1":"$2"#"$5"-"$3}' > "$BEST_TXT"
 
-echo "[$(date '+%F %T')] 测活完成：存活 ${ALIVE_CNT} 个，直接淘汰 ${REMOVED_CNT} 个。"
+echo "[$(date '+%F %T')] 精品库测活完成：存活 ${ALIVE_CNT} 个，直接淘汰 ${REMOVED_CNT} 个。"
+
+# 同时对第 2 层三网可用库 (ip-3net-all.csv / ip-3net-all.txt) 执行测活，失效 IP 直接清理
+ALL3_ALIVE=0
+ALL3_REMOVED=0
+if [ -s "$ALL3_CSV" ]; then
+    echo "[$(date '+%F %T')] 开始对三网可用库 (ip-3net-all.csv) 执行测活..."
+    TMP_ALL="$BASE/.all3-alive.tmp"
+    : > "$TMP_ALL"
+    while IFS=',' read -r ip port spd lat dc loc org ct_a ct_l cu_a cu_l cm_a cm_l score upd; do
+        [ -z "$ip" ] && continue
+        [ "$ip" = "IP" ] && continue
+        RES=$(cfdirect "curl -s --connect-timeout 2 --max-time 3 --resolve ${CHECK_HOST}:443:${ip} -w '|%{http_code}|%{time_connect}' https://${CHECK_HOST}/health 2>/dev/null" || echo "|000|9.999")
+        CODE=$(echo "$RES" | awk -F'|' '{print $(NF-1)}')
+        CONN=$(echo "$RES" | awk -F'|' '{print $NF}')
+        MS_INT=$(awk -v c="$CONN" 'BEGIN{printf "%d", c*1000}')
+        if [ "$CODE" = "200" ] && [ "$MS_INT" -gt 0 ] && [ "$MS_INT" -le 1200 ]; then
+            SCORE_KEY=$(awk -v s="${score:-9999}" 'BEGIN{printf "%010.2f", s+0}')
+            echo "${SCORE_KEY}|${ip},${port},${spd},${MS_INT}ms,${dc},${loc},${org},${ct_a},${ct_l},${cu_a},${cu_l},${cm_a},${cm_l},${score},${upd}" >> "$TMP_ALL"
+            ALL3_ALIVE=$((ALL3_ALIVE + 1))
+        else
+            echo "  [可用库淘汰] ${ip}:${port} (${dc} ${spd}) 测活失败(code=${CODE}, ${MS_INT}ms) -> 移出 ip-3net-all"
+            ALL3_REMOVED=$((ALL3_REMOVED + 1))
+        fi
+    done < "$ALL3_CSV"
+
+    {
+        echo "IP,端口,电信实测速度,电信本地延迟,数据中心,地区,ASN组织,电信延迟ms,电信丢包%,联通延迟ms,联通丢包%,移动延迟ms,移动丢包%,综合分,更新时间"
+        sort "$TMP_ALL" | cut -d'|' -f2-
+    } > "$ALL3_CSV"
+    rm -f "$TMP_ALL"
+    tail -n +2 "$ALL3_CSV" | awk -F',' '{print $1":"$2"#"$5"-"$3}' > "$ALL3_TXT"
+    echo "[$(date '+%F %T')] 三网可用库测活完成：存活 ${ALL3_ALIVE} 个，淘汰 ${ALL3_REMOVED} 个。"
+fi
 
 # 每 30 分钟测活完自动同步 5 个优选域名 DNS
 if [ "$AUTO_SYNC_DNS" -eq 1 ] && [ -x "$BASE/sync-cf-dns.sh" ]; then
     "$BASE/sync-cf-dns.sh" || true
 fi
 
-if [ "$REMOVED_CNT" -gt 0 ]; then
+if [ "$REMOVED_CNT" -gt 0 ] || [ "$ALL3_REMOVED" -gt 0 ]; then
     [ "$AUTO_PUSH_GITHUB" -eq 1 ] && [ -x "$BASE/push-github.sh" ] && "$BASE/push-github.sh" || true
+fi
+
+if [ "$REMOVED_CNT" -gt 0 ]; then
     if [ -x "$BASE/notify-tg.sh" ]; then
         "$BASE/notify-tg.sh" "🩺 <b>精品库 30 分钟防丢包测活报告</b>
 🕒 时间：$(date '+%F %T')
