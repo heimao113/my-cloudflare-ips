@@ -55,6 +55,75 @@ if [ "$METHOD" = "POST" ]; then
             send_json '{"ok":true,"message":"已发送停止扫描信号"}'
             exit 0
             ;;
+        add_cidr)
+            BODY=$(head -c "${CONTENT_LENGTH:-0}" 2>/dev/null || true)
+            RAW_CIDRS=$(printf '%s' "$BODY" | jq -r '.cidrs // ""' 2>/dev/null || true)
+            NOTE=$(printf '%s' "$BODY" | jq -r '.note // ""' 2>/dev/null | tr '\r\n' ' ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+            [ -z "$NOTE" ] && NOTE="Web手动添加"
+
+            if [ -z "$(printf '%s' "$RAW_CIDRS" | tr -d '[:space:]')" ]; then
+                send_json '{"ok":false,"message":"请输入至少一个 IP 或 CIDR 网段（如 64.186.229.0/24）"}'
+                exit 0
+            fi
+
+            touch "$BASE/premium-cidrs.txt" "$BASE/custom-cidrs.txt"
+            ADDED=0
+            SKIPPED=0
+            INVALID=0
+            ADDED_LIST=""
+            NOW_D=$(date '+%F')
+
+            for token in $(printf '%s' "$RAW_CIDRS" | tr ',;\r\n' '    '); do
+                token=$(printf '%s' "$token" | sed 's/#.*//;s/:[0-9]*$//')
+                [ -z "$token" ] && continue
+
+                # 自动把裸 IP 转为 /24 网段，或校验已有 CIDR
+                if printf '%s' "$token" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
+                    cidr=$(printf '%s' "$token" | awk -F'.' '$1<=255&&$2<=255&&$3<=255&&$4<=255 {printf "%d.%d.%d.0/24", $1, $2, $3}')
+                elif printf '%s' "$token" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}/([89]|[12][0-9]|3[0-2])$'; then
+                    cidr=$(printf '%s' "$token" | awk -F'[./]' '$1<=255&&$2<=255&&$3<=255&&$4<=255&&$5>=8&&$5<=32 {printf "%d.%d.%d.%d/%d", $1, $2, $3, $4, $5}')
+                else
+                    cidr=""
+                fi
+
+                if [ -z "$cidr" ]; then
+                    INVALID=$((INVALID + 1))
+                    continue
+                fi
+
+                if grep -Eq "^${cidr}([[:space:]]|$)" "$BASE/premium-cidrs.txt"; then
+                    SKIPPED=$((SKIPPED + 1))
+                    continue
+                fi
+
+                printf '%-18s # [手动添加] %s (%s)\n' "$cidr" "$NOTE" "$NOW_D" >> "$BASE/premium-cidrs.txt"
+                if ! grep -Eq "^${cidr}([[:space:]]|$)" "$BASE/custom-cidrs.txt"; then
+                    printf '%-18s # [手动添加] %s (%s)\n' "$cidr" "$NOTE" "$NOW_D" >> "$BASE/custom-cidrs.txt"
+                fi
+                ADDED=$((ADDED + 1))
+                ADDED_LIST="${ADDED_LIST}${cidr} "
+            done
+
+            if [ "$ADDED" -eq 0 ]; then
+                MSG="未新增网段（已存在 ${SKIPPED} 个，格式无效 ${INVALID} 个）"
+                send_json "$(jq -n --arg msg "$MSG" '{ok:false, message:$msg}')"
+                exit 0
+            fi
+
+            # 同步推送到 GitHub，让软路由与飞牛共同获取
+            PUSH_OK=0
+            if "$BASE/push-github.sh" >> "$BASE/cron-scan.log" 2>&1; then
+                PUSH_OK=1
+            fi
+
+            if [ "$PUSH_OK" -eq 1 ]; then
+                MSG="已添加 ${ADDED} 个精品段（${ADDED_LIST% }）并推送到 GitHub，软路由与飞牛将自动同步"
+            else
+                MSG="已添加 ${ADDED} 个精品段到本地（跳过重复 ${SKIPPED}），GitHub 推送异常请查看日志"
+            fi
+            send_json "$(jq -n --arg msg "$MSG" --argjson added "$ADDED" '{ok:true, added:$added, message:$msg}')"
+            exit 0
+            ;;
         *)
             send_json '{"ok":false,"message":"未知操作"}'
             exit 0
@@ -131,6 +200,7 @@ POOL_JSON=$(csv_to_json "$BASE/ip-pool.csv" 60)
 SCAN_LOG=$(if [ -f "$BASE/cron-scan.log" ]; then tail -n 120 "$BASE/cron-scan.log" | jq -R -s '.'; else echo '""'; fi)
 CHECK_LOG=$(if [ -f "$BASE/check-alive.log" ]; then tail -n 120 "$BASE/check-alive.log" | jq -R -s '.'; else echo '""'; fi)
 BEST_TXT=$(if [ -f "$BASE/ip-3net-best.txt" ]; then jq -R -s '.' "$BASE/ip-3net-best.txt"; else echo '""'; fi)
+PREMIUM_TXT=$(if [ -f "$BASE/premium-cidrs.txt" ]; then grep -vE '^[[:space:]]*(#|$)' "$BASE/premium-cidrs.txt" | tail -n 60 | jq -R -s 'split("\n") | map(select(length > 0)) | reverse'; else echo '[]'; fi)
 CRON_LIST=$(crontab -l 2>/dev/null | grep -i 'cf3net' | jq -R -s '.' || echo '""')
 
 printf 'Status: 200 OK\r\n'
@@ -163,6 +233,7 @@ jq -n \
     --argjson scanLog "$SCAN_LOG" \
     --argjson checkLog "$CHECK_LOG" \
     --argjson bestTxt "$BEST_TXT" \
+    --argjson premiumLines "$PREMIUM_TXT" \
     --argjson cronList "$CRON_LIST" \
     '{
         now: $now,
@@ -196,5 +267,6 @@ jq -n \
         scanLog: $scanLog,
         checkLog: $checkLog,
         bestTxt: $bestTxt,
+        premiumLines: $premiumLines,
         cronList: $cronList
     }'
