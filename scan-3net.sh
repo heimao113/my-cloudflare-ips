@@ -180,7 +180,7 @@ if [ -z "$INPUT_CSV" ]; then
 
     # 若有未扫的精品/自定义段，每次取 3 个 /24 做全段 1~254 精扫（约 762 IP，温和防风控且绝不漏反代）
     if [ "$CUST_CNT" -gt 0 ]; then
-        head -n 3 "$CUSTOM_24" > "$PICKED_24"
+        head -n "${CUSTOM_NETS_PER_RUN:-15}" "$CUSTOM_24" > "$PICKED_24"
         awk '{ for (h = 1; h <= 254; h++) print $0 "." h ":443" }' "$PICKED_24" > "$CAND_FILE"
     else
         awk -v seed="$(date +%s)" 'BEGIN{srand(seed)} {printf "%.8f\t%s\n", rand(), $0}' "$ASN_24" \
@@ -273,6 +273,14 @@ GP_CNT=$(wc -l < "$TMP_CANDS" | tr -d ' ')
 if [ "$GP_CNT" -gt 0 ]; then
     echo "[阶段 3/3] 正在调用 Globalping 国内三网探针复测 ($GP_CNT 个达标 IP，间隔 ${GLOBALPING_DELAY}s)..."
 
+    gp_curl() {
+        local out
+        out=$(curl -s --max-time 20 "$@" 2>/dev/null || true)
+        if [ -z "$out" ] && [ -n "${TG_PROXY:-}" ]; then
+            out=$(curl -s --max-time 20 -x "$TG_PROXY" "$@" 2>/dev/null || true)
+        fi
+        printf '%s' "$out"
+    }
     AUTH_HEADER=""
     [ -n "$GLOBALPING_TOKEN" ] && AUTH_HEADER="Authorization: Bearer $GLOBALPING_TOKEN"
 
@@ -283,14 +291,14 @@ if [ "$GP_CNT" -gt 0 ]; then
         [ -z "$ip" ] && continue
         echo -n "  测三网 $ip ($dc/$loc, 电信实测 $spd, 本地 $lat)... "
         PAYLOAD="{\"type\":\"ping\",\"target\":\"${ip}\",\"locations\":${LOC_JSON},\"measurementOptions\":{\"packets\":4}}"
-        RESP=$(curl -s --max-time 20 -X POST "https://api.globalping.io/v1/measurements" \
+        RESP=$(gp_curl -X POST "https://api.globalping.io/v1/measurements" \
             -H "Content-Type: application/json" ${AUTH_HEADER:+-H "$AUTH_HEADER"} \
             -d "$PAYLOAD" || true)
         MID=$(echo "$RESP" | jq -r '.id // empty' 2>/dev/null || true)
 
         if [ -z "$MID" ] && echo "$RESP" | grep -q "no_probes_found"; then
             PAYLOAD="{\"type\":\"ping\",\"target\":\"${ip}\",\"locations\":${FALLBACK_LOC},\"measurementOptions\":{\"packets\":4}}"
-            RESP=$(curl -s --max-time 20 -X POST "https://api.globalping.io/v1/measurements" \
+            RESP=$(gp_curl -X POST "https://api.globalping.io/v1/measurements" \
                 -H "Content-Type: application/json" ${AUTH_HEADER:+-H "$AUTH_HEADER"} \
                 -d "$PAYLOAD" || true)
             MID=$(echo "$RESP" | jq -r '.id // empty' 2>/dev/null || true)
@@ -309,7 +317,7 @@ if [ "$GP_CNT" -gt 0 ]; then
         DATA=""
         for _ in $(seq 1 20); do
             sleep 1
-            DATA=$(curl -s --max-time 15 ${AUTH_HEADER:+-H "$AUTH_HEADER"} "https://api.globalping.io/v1/measurements/${MID}" || true)
+            DATA=$(gp_curl ${AUTH_HEADER:+-H "$AUTH_HEADER"} "https://api.globalping.io/v1/measurements/${MID}" || true)
             ST=$(echo "$DATA" | jq -r '.status // empty' 2>/dev/null || true)
             [ "$ST" != "in-progress" ] && [ -n "$ST" ] && break
         done
