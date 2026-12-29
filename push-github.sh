@@ -61,7 +61,7 @@ git commit -m "chore(3net): update 3net(${ALL_CNT}) & best(${BEST_CNT}) IPs $(da
 if ! GIT_SSH_COMMAND="$SSH_CMD" git pull --rebase --autostash origin "$GITHUB_BRANCH"; then
     echo "[GitHub] rebase 冲突，自动以软路由最新 IP 文件合并远端提交..."
     git rebase --abort 2>/dev/null || true
-    GIT_SSH_COMMAND="$SSH_CMD" git pull --no-rebase -X ours origin "$GITHUB_BRANCH" -m "chore(3net): auto-merge with origin/$(date '+%F %H:%M')"
+    GIT_SSH_COMMAND="$SSH_CMD" git pull --no-rebase --no-edit -X ours origin "$GITHUB_BRANCH"
 fi
 GIT_SSH_COMMAND="$SSH_CMD" git push -u origin "$GITHUB_BRANCH"
 echo "[GitHub] 已成功同步并推送到 $GITHUB_REPO_SSH ($GITHUB_BRANCH)。"
