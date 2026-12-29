@@ -55,6 +55,18 @@ while IFS=',' read -r ip port spd lat dc loc org ct_a ct_l cu_a cu_l cm_a cm_l s
         continue
     fi
 
+    # 检查是否命中不支持 WebSocket 的半残网关 (2001:df1:7880:*)
+    TOUT_IP=$(cfdirect "curl -s -k --connect-timeout 1.5 --max-time 3 --resolve speed.cloudflare.com:443:${ip} https://speed.cloudflare.com/cdn-cgi/trace 2>/dev/null" | sed -n 's/^ip=\(.*\)/\1/p' | head -n 1 || true)
+    case "$TOUT_IP" in
+        2001:df1:7880:*)
+            echo "  [淘汰] ${ip}:${port} (${dc} ${spd}) 命中不支持WS的半残网关(${TOUT_IP}) -> 直接移出精品库"
+            REMOVED_CNT=$((REMOVED_CNT + 1))
+            REMOVED_LIST="${REMOVED_LIST}
+❌ <code>${ip}:${port}</code> (${dc} ${spd}, 半残非WS网关)"
+            continue
+            ;;
+    esac
+
     # 连续 3 次直连电信探测，抓出晚高峰 SYN 丢包重传（握手 > 500ms）或超时
     FAIL_REASON=""
     SUM_MS=0
@@ -114,12 +126,17 @@ if [ -s "$ALL3_CSV" ]; then
         CODE=$(echo "$RES" | awk -F'|' '{print $(NF-1)}')
         CONN=$(echo "$RES" | awk -F'|' '{print $NF}')
         MS_INT=$(awk -v c="$CONN" 'BEGIN{printf "%d", c*1000}')
-        if [ "$CODE" = "200" ] && [ "$MS_INT" -gt 0 ] && [ "$MS_INT" -le 1200 ]; then
+        ATOUT_IP=$(cfdirect "curl -s -k --connect-timeout 1.5 --max-time 3 --resolve speed.cloudflare.com:443:${ip} https://speed.cloudflare.com/cdn-cgi/trace 2>/dev/null" | sed -n 's/^ip=\(.*\)/\1/p' | head -n 1 || true)
+        BAD_GW=0
+        case "$ATOUT_IP" in
+            2001:df1:7880:*) BAD_GW=1 ;;
+        esac
+        if [ "$CODE" = "200" ] && [ "$MS_INT" -gt 0 ] && [ "$MS_INT" -le 1200 ] && [ "$BAD_GW" -eq 0 ]; then
             SCORE_KEY=$(awk -v s="${score:-9999}" 'BEGIN{printf "%010.2f", s+0}')
             echo "${SCORE_KEY}|${ip},${port},${spd},${MS_INT}ms,${dc},${loc},${org},${ct_a},${ct_l},${cu_a},${cu_l},${cm_a},${cm_l},${score},${upd}" >> "$TMP_ALL"
             ALL3_ALIVE=$((ALL3_ALIVE + 1))
         else
-            echo "  [可用库淘汰] ${ip}:${port} (${dc} ${spd}) 测活失败(code=${CODE}, ${MS_INT}ms) -> 移出 ip-3net-all"
+            echo "  [可用库淘汰] ${ip}:${port} (${dc} ${spd}) 测活失败/半残网关(code=${CODE}, ${MS_INT}ms, gw=${ATOUT_IP:-none}) -> 移出 ip-3net-all"
             ALL3_REMOVED=$((ALL3_REMOVED + 1))
         fi
     done < "$ALL3_CSV"
