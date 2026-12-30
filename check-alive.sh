@@ -153,6 +153,7 @@ fi
 # 每 30 分钟测活完自动同步 5 个优选域名 DNS
 if [ "$AUTO_SYNC_DNS" -eq 1 ] && [ -x "$BASE/sync-cf-dns.sh" ]; then
     "$BASE/sync-cf-dns.sh" || true
+    [ -x "$BASE/sync-dnspod.sh" ] && "$BASE/sync-dnspod.sh" || true
 fi
 
 if [ "$REMOVED_CNT" -gt 0 ] || [ "$ALL3_REMOVED" -gt 0 ]; then
