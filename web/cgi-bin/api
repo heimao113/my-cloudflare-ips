@@ -40,8 +40,8 @@ if [ "$METHOD" = "POST" ]; then
             exit 0
             ;;
         sync_dns)
-            ( trap '' HUP; /usr/share/cf3net/sync-cf-dns.sh >> "$BASE/check-alive.log" 2>&1 </dev/null & )
-            send_json '{"ok":true,"message":"已触发 Cloudflare DNS 优选同步"}'
+            ( trap '' HUP; { /usr/share/cf3net/sync-cf-dns.sh; /usr/share/cf3net/sync-alidns.sh; } >> "$BASE/check-alive.log" 2>&1 </dev/null & )
+            send_json '{"ok":true,"message":"已触发 Cloudflare + 阿里云 DNS 优选同步"}'
             exit 0
             ;;
         sync_git)

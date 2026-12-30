@@ -160,7 +160,7 @@ if [ "$REMOVED_CNT" -gt 0 ] || [ "$ALL3_REMOVED" -gt 0 ]; then
     [ "$AUTO_PUSH_GITHUB" -eq 1 ] && [ -x "$BASE/push-github.sh" ] && "$BASE/push-github.sh" || true
 fi
 
-if [ "$REMOVED_CNT" -gt 0 ]; then
+if [ "${TG_PER_RUN_NOTIFY:-0}" -eq 1 ] && [ "$REMOVED_CNT" -gt 0 ]; then
     if [ -x "$BASE/notify-tg.sh" ]; then
         "$BASE/notify-tg.sh" "🩺 <b>精品库 30 分钟防丢包测活报告</b>
 🕒 时间：$(date '+%F %T')

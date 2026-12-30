@@ -413,7 +413,7 @@ if [ "$AUTO_PUSH_GITHUB" -eq 1 ] && [ -x "$BASE/push-github.sh" ]; then
 fi
 
 # 发送 Telegram 通知（有新增量 / 有入库 / 或开启空跑通知）
-if [ "$POOL_NEW" -gt 0 ] || [ "$ALL3_NEW" -gt 0 ] || [ "$BEST3_NEW" -gt 0 ] || [ "$TG_NOTIFY_ON_EMPTY" -eq 1 ]; then
+if [ "${TG_PER_RUN_NOTIFY:-0}" -eq 1 ] && { [ "$POOL_NEW" -gt 0 ] || [ "$ALL3_NEW" -gt 0 ] || [ "$BEST3_NEW" -gt 0 ] || [ "$TG_NOTIFY_ON_EMPTY" -eq 1 ]; }; then
     MSG="📡 <b>CF-3Net 新段扫描与三网优选报告</b>
 🕒 时间：${NOW}
 🔍 扫描：新 /24 网段 ${PICKED_NET_CNT} 个（候选 ${CAND_CNT} IP）
