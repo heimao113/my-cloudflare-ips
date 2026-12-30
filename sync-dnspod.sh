@@ -18,7 +18,7 @@ flock -n 5 || exit 0
 SECRET_ID="${DNSPOD_SECRET_ID:-}"
 SECRET_KEY="${DNSPOD_SECRET_KEY:-}"
 DOMAIN="${DNSPOD_DOMAIN:-517678.xyz}"
-MAX_IPS="${DNSPOD_MAX_IPS:-8}"
+MAX_IPS="${DNSPOD_MAX_IPS:-2}"
 
 BEST_CSV="$BASE/ip-3net-best.csv"
 ALL3_CSV="$BASE/ip-3net-all.csv"
@@ -133,7 +133,7 @@ pick_isp_ips() {
     rm -f "$raw_file"
 }
 
-# 同步指定子域名 + 指定线路的 A 记录（先补新再删旧零中断）
+# 同步指定子域名 + 指定线路的 A 记录（适配腾讯云免费版每线路 2 条上限，使用 ModifyRecord 原地零中断替换）
 sync_dnspod_line() {
     local sub="$1"
     local line="$2"
@@ -144,50 +144,73 @@ sync_dnspod_line() {
         return 0
     fi
 
-    local desired desired_cnt
-    desired=$(sort -u "$ip_file")
-    desired_cnt=$(echo "$desired" | grep -c '.' || true)
+    # 严格保持评分/延迟最优顺序，取前 MAX_IPS 个
+    local desired_list desired_sorted desired_cnt
+    desired_list=$(head -n "$MAX_IPS" "$ip_file")
+    desired_sorted=$(printf '%s\n' "$desired_list" | sort -u)
+    desired_cnt=$(printf '%s\n' "$desired_list" | grep -c '.' || true)
 
-    local list_payload existing_json existing_ips
+    local list_payload existing_json existing_sorted
     list_payload=$(jq -nc --arg d "$DOMAIN" --arg s "$sub" --arg l "$line" \
         '{Domain:$d, Subdomain:$s, RecordType:"A", RecordLine:$l, Limit:100}')
     existing_json=$(tc_api "DescribeRecordList" "$list_payload")
+    existing_sorted=$(echo "$existing_json" | jq -r '.Response.RecordList[]?.Value // empty' 2>/dev/null | sort -u)
 
-    # 8600 / ResourceNotFound.NoDataOfRecord 表示当前还没有记录，视为集合为空
-    existing_ips=$(echo "$existing_json" | jq -r '.Response.RecordList[]?.Value // empty' 2>/dev/null | sort -u)
-
-    if [ "$desired" = "$existing_ips" ]; then
-        echo "[DNSPod] ${sub}.${DOMAIN} [${line}]: ${desired_cnt} 条 A 记录已是最新，无需更新。"
+    if [ "$desired_sorted" = "$existing_sorted" ]; then
+        echo "[DNSPod] ${sub}.${DOMAIN} [${line}]: ${desired_cnt} 条最优 A 记录已是最新，无需更新。"
         return 0
     fi
 
-    echo "[DNSPod] ${sub}.${DOMAIN} [${line}]: 同步 ${desired_cnt} 条优选 A 记录（先补新再删旧）..."
+    echo "[DNSPod] ${sub}.${DOMAIN} [${line}]: 原子替换为最优前 ${desired_cnt} 条 A 记录..."
 
-    # 1. 先补新记录
-    for ip in $desired; do
-        if ! echo "$existing_ips" | grep -qx "$ip"; then
+    # 读取现有 RecordId 列表
+    local exist_ids=()
+    while read -r rid; do
+        [ -n "$rid" ] && exist_ids+=("$rid")
+    done <<EOF_IDS
+$(echo "$existing_json" | jq -r '.Response.RecordList[]?.RecordId // empty' 2>/dev/null)
+EOF_IDS
+
+    local idx=0
+    while read -r ip; do
+        [ -z "$ip" ] && continue
+        if [ "$idx" -lt "${#exist_ids[@]}" ]; then
+            local rid="${exist_ids[$idx]}"
+            local mod_payload resp ok_id
+            mod_payload=$(jq -nc --arg d "$DOMAIN" --argjson id "$rid" --arg s "$sub" --arg l "$line" --arg v "$ip" \
+                '{Domain:$d, RecordId:$id, SubDomain:$s, RecordType:"A", RecordLine:$l, Value:$v, TTL:600}')
+            resp=$(tc_api "ModifyRecord" "$mod_payload")
+            ok_id=$(echo "$resp" | jq -r '.Response.RecordId // empty' 2>/dev/null || true)
+            if [ -n "$ok_id" ]; then
+                echo "  ~ ${sub}.${DOMAIN} [${line}] 原地更新 -> ${ip}"
+            else
+                echo "  ! ${sub}.${DOMAIN} [${line}] 更新失败 ${ip}: $(echo "$resp" | jq -c '.Response.Error // .')"
+            fi
+        else
             local add_payload resp rid
             add_payload=$(jq -nc --arg d "$DOMAIN" --arg s "$sub" --arg l "$line" --arg v "$ip" \
                 '{Domain:$d, SubDomain:$s, RecordType:"A", RecordLine:$l, Value:$v, TTL:600}')
             resp=$(tc_api "CreateRecord" "$add_payload")
             rid=$(echo "$resp" | jq -r '.Response.RecordId // empty' 2>/dev/null || true)
             if [ -n "$rid" ]; then
-                echo "  + ${sub}.${DOMAIN} [${line}] -> ${ip}"
+                echo "  + ${sub}.${DOMAIN} [${line}] 新增 -> ${ip}"
             else
-                echo "  ! ${sub}.${DOMAIN} [${line}] 添加失败 ${ip}: $(echo "$resp" | jq -c '.Response.Error // .')"
+                echo "  ! ${sub}.${DOMAIN} [${line}] 新增失败 ${ip}: $(echo "$resp" | jq -c '.Response.Error // .')"
             fi
         fi
-    done
+        idx=$((idx + 1))
+    done <<EOF_IPS
+$desired_list
+EOF_IPS
 
-    # 2. 再删旧记录
-    echo "$existing_json" | jq -r '.Response.RecordList[]? | "\(.RecordId)|\(.Value)"' 2>/dev/null | while IFS='|' read -r rid rip; do
-        [ -z "$rid" ] && continue
-        if ! echo "$desired" | grep -qx "$rip"; then
-            local del_payload
-            del_payload=$(jq -nc --arg d "$DOMAIN" --argjson id "$rid" '{Domain:$d, RecordId:$id}')
-            tc_api "DeleteRecord" "$del_payload" >/dev/null
-            echo "  - ${sub}.${DOMAIN} [${line}] 移除旧 IP: ${rip}"
-        fi
+    # 删除多余旧记录
+    while [ "$idx" -lt "${#exist_ids[@]}" ]; do
+        local rid="${exist_ids[$idx]}"
+        local del_payload
+        del_payload=$(jq -nc --arg d "$DOMAIN" --argjson id "$rid" '{Domain:$d, RecordId:$id}')
+        tc_api "DeleteRecord" "$del_payload" >/dev/null
+        echo "  - ${sub}.${DOMAIN} [${line}] 移除多余记录 ID=${rid}"
+        idx=$((idx + 1))
     done
 }
 
